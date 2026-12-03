@@ -1,0 +1,60 @@
+name: Coffee price bot
+
+on:
+  schedule:
+    # Mỗi 30 phút, từ 06:00 đến 20:59 giờ Việt Nam (UTC+7 => 23:00-13:59 UTC)
+    - cron: "*/30 23,0-13 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Chế độ chạy"
+        type: choice
+        default: normal
+        options:
+          - normal
+          - test
+          - simulate-up
+          - simulate-down
+
+permissions:
+  contents: write
+
+concurrency:
+  group: coffee-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Run bot
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ALERT_THRESHOLD_PERCENT: ${{ vars.ALERT_THRESHOLD_PERCENT }}
+          STRONG_THRESHOLD_PERCENT: ${{ vars.STRONG_THRESHOLD_PERCENT }}
+          MODE: ${{ github.event.inputs.mode }}
+        run: |
+          case "$MODE" in
+            test)          python coffee_bot.py --test ;;
+            simulate-up)   python coffee_bot.py --simulate=6 ;;
+            simulate-down) python coffee_bot.py --simulate=-6 ;;
+            *)             python coffee_bot.py ;;
+          esac
+
+      - name: Save state
+        run: |
+          git config user.name "coffee-bot"
+          git config user.email "coffee-bot@users.noreply.github.com"
+          git add state.json
+          git diff --cached --quiet || (git commit -m "chore: update state" && git push)
