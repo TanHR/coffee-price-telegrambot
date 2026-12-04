@@ -4,6 +4,7 @@ on:
   schedule:
     - cron: "7,37 23,0-13 * * *"
     - cron: "45 4 * * *"   # TEST 11:45 giờ VN, xoá sau khi test
+    - cron: "*/15 23,0-13 * * *"
   workflow_dispatch:
     inputs:
       mode:
