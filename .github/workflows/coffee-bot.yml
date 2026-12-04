@@ -2,8 +2,8 @@ name: Coffee price bot
 
 on:
   schedule:
-    # Mỗi 30 phút, từ 06:00 đến 20:59 giờ Việt Nam (UTC+7 => 23:00-13:59 UTC)
-    - cron: "*/30 23,0-13 * * *"
+    - cron: "7,37 23,0-13 * * *"
+    - cron: "45 4 * * *"   # TEST 11:45 giờ VN, xoá sau khi test
   workflow_dispatch:
     inputs:
       mode:
