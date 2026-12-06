@@ -2,9 +2,8 @@ name: Coffee price bot
 
 on:
   schedule:
+    # Lịch dự phòng của GitHub (có thể trễ): mỗi 30 phút, 06:07-20:37 giờ Việt Nam
     - cron: "7,37 23,0-13 * * *"
-    - cron: "45 4 * * *"   # TEST 11:45 giờ VN, xoá sau khi test
-    - cron: "*/15 23,0-13 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -42,14 +41,13 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          ALERT_THRESHOLD_PERCENT: ${{ vars.ALERT_THRESHOLD_PERCENT }}
-          STRONG_THRESHOLD_PERCENT: ${{ vars.STRONG_THRESHOLD_PERCENT }}
+          ALERT_THRESHOLD_VND: ${{ vars.ALERT_THRESHOLD_VND }}
           MODE: ${{ github.event.inputs.mode }}
         run: |
           case "$MODE" in
             test)          python coffee_bot.py --test ;;
-            simulate-up)   python coffee_bot.py --simulate=6 ;;
-            simulate-down) python coffee_bot.py --simulate=-6 ;;
+            simulate-up)   python coffee_bot.py --simulate=1500 ;;
+            simulate-down) python coffee_bot.py --simulate=-1500 ;;
             *)             python coffee_bot.py ;;
           esac
 
