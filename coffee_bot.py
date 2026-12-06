@@ -2,10 +2,9 @@
 """
 Bot theo dõi giá cà phê nội địa (https://giacaphe.com/gia-ca-phe-noi-dia/) -> Telegram.
 
-- Báo cáo hằng ngày lúc 07:00 (giờ Việt Nam).
-- Cảnh báo ngay khi giá một thị trường lệch >= ALERT_THRESHOLD_PERCENT (mặc định 5%)
+- Báo cáo hằng ngày lúc 06:00 (giờ Việt Nam).
+- Cảnh báo ngay khi giá một thị trường tăng/giảm >= ALERT_THRESHOLD_VND (mặc định 1.000 VNĐ/kg)
   so với mốc tham chiếu (giá lúc báo cáo sáng hoặc lần cảnh báo gần nhất).
-  Từ STRONG_THRESHOLD_PERCENT (mặc định 10%) được gắn nhãn "RẤT MẠNH".
 
 Mỗi lần chạy = 1 lượt kiểm tra rồi thoát (phù hợp GitHub Actions / cron).
 Dùng --loop nếu muốn chạy liên tục trên máy cá nhân.
@@ -55,19 +54,17 @@ log = logging.getLogger("coffee-bot")
 class Config:
     token: str
     chat_id: str
-    alert_pct: float
-    strong_pct: float
+    alert_vnd: int
     daily_hm: Tuple[int, int]
     interval: int
 
     @classmethod
     def from_env(cls) -> "Config":
-        h, m = os.getenv("DAILY_REPORT_TIME", "07:00").strip().split(":")
+        h, m = os.getenv("DAILY_REPORT_TIME", "06:00").strip().split(":")
         return cls(
             token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
             chat_id=os.getenv("TELEGRAM_CHAT_ID", "").strip(),
-            alert_pct=float(os.getenv("ALERT_THRESHOLD_PERCENT") or 5),
-            strong_pct=float(os.getenv("STRONG_THRESHOLD_PERCENT") or 10),
+            alert_vnd=int(os.getenv("ALERT_THRESHOLD_VND") or 1000),
             daily_hm=(int(h), int(m)),
             interval=int(os.getenv("CHECK_INTERVAL_SECONDS") or 300),
         )
@@ -278,16 +275,14 @@ def build_report(snap: Snapshot, header: str, prev: Optional[Dict[str, int]] = N
     return "\n".join(lines)
 
 
-def build_alert(snap: Snapshot, cfg: Config, moves: List[Tuple[str, int, int, float]]) -> str:
-    strongest = max(abs(m[3]) for m in moves)
-    level = "RẤT MẠNH" if strongest >= cfg.strong_pct else "MẠNH"
+def build_alert(snap: Snapshot, cfg: Config, moves: List[Tuple[str, int, int, int]]) -> str:
     lines = [
-        f"<b>🚨 GIÁ CÀ PHÊ BIẾN ĐỘNG {level}</b>",
+        f"<b>🚨 GIÁ CÀ PHÊ BIẾN ĐỘNG (từ {cfg.alert_vnd:,} VNĐ/kg)</b>",
         "",
         "<b>🔄 Chi tiết (VNĐ/kg):</b>",
     ]
-    for market, base, now, pct in moves:
-        icon = "📈" if pct > 0 else "📉"
+    for market, base, now, diff in moves:
+        icon = "📈" if diff > 0 else "📉"
         lines.append(
             f"{icon} <b>{html.escape(market)}</b>: <code>{base:,}</code> → <code>{now:,}</code> "
             f"(<b>{fmt_delta(base, now)}</b>)"
@@ -323,16 +318,17 @@ def save_state(state: Dict, old: Dict, dry_run: bool) -> None:
 # Logic chính
 # --------------------------------------------------------------------------- #
 def detect_moves(
-    baseline: Dict[str, int], prices: Dict[str, int], threshold: float
-) -> List[Tuple[str, int, int, float]]:
+    baseline: Dict[str, int], prices: Dict[str, int], threshold_vnd: int
+) -> List[Tuple[str, int, int, int]]:
+    """Trả về (thị_trường, giá_mốc, giá_nay, chênh_lệch_VNĐ) cho các thị trường lệch >= ngưỡng."""
     moves = []
     for market, now in prices.items():
         base = baseline.get(market)
         if not base:
             continue
-        pct = (now - base) / base * 100
-        if abs(pct) >= threshold:
-            moves.append((market, base, now, pct))
+        diff = now - base
+        if abs(diff) >= threshold_vnd:
+            moves.append((market, base, now, diff))
     return moves
 
 
@@ -377,9 +373,9 @@ def run_cycle(cfg: Config, dry_run: bool = False) -> None:
         return
 
     # 1) Cảnh báo biến động mạnh
-    moves = detect_moves(baseline, prices, cfg.alert_pct)
+    moves = detect_moves(baseline, prices, cfg.alert_vnd)
     if moves:
-        log.info("Biến động >= %.1f%%: %s", cfg.alert_pct, moves)
+        log.info("Biến động >= %s VNĐ: %s", f"{cfg.alert_vnd:,}", moves)
         send_telegram(cfg, build_alert(snap, cfg, moves), dry_run)
         for market, _, new, _ in moves:
             baseline[market] = new  # đặt lại mốc để lần sau tính từ mức mới
@@ -398,16 +394,16 @@ def run_cycle(cfg: Config, dry_run: bool = False) -> None:
     save_state(state, old_state, dry_run)
 
 
-def run_simulation(cfg: Config, pct: float, dry_run: bool) -> None:
-    """Giả lập giá lệch `pct`% so với giá thật để test cảnh báo. Không ghi state."""
+def run_simulation(cfg: Config, delta: int, dry_run: bool) -> None:
+    """Giả lập giá lệch `delta` VNĐ so với giá thật để test cảnh báo. Không ghi state."""
     snap = fetch_snapshot()
     real = snap.coffee_prices()
-    fake = {m: round(v * (1 + pct / 100)) for m, v in real.items()}
+    fake = {m: v + delta for m, v in real.items()}
     for row in snap.rows:
         if row.is_coffee:
             row.value = fake[row.market]
             row.price = f"{fake[row.market]:,}"
-    moves = [(m, real[m], fake[m], (fake[m] - real[m]) / real[m] * 100) for m in real]
+    moves = [(m, real[m], fake[m], delta) for m in real]
     msg = build_alert(snap, cfg, moves).replace("🚨", "🧪 [TEST GIẢ LẬP] 🚨", 1)
     send_telegram(cfg, msg, dry_run)
 
@@ -427,7 +423,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Bot giá cà phê nội địa -> Telegram")
     ap.add_argument("--dry-run", action="store_true", help="Lấy dữ liệu thật, chỉ in ra màn hình; không gửi, không ghi state.")
     ap.add_argument("--test", action="store_true", help="Gửi ngay 1 báo cáo thử tới Telegram.")
-    ap.add_argument("--simulate", type=float, metavar="PCT", help="Giả lập giá lệch PCT%% để test cảnh báo (vd: 6 hoặc -6).")
+    ap.add_argument("--simulate", type=int, metavar="VND", help="Giả lập giá lệch VND (vd: 1500 hoặc -1500) để test cảnh báo.")
     ap.add_argument("--get-chat-id", action="store_true", help="Liệt kê chat_id của nhóm mà bot đã được thêm vào.")
     ap.add_argument("--loop", action="store_true", help="Chạy liên tục (dùng khi chạy trên máy cá nhân).")
     args = ap.parse_args()
