@@ -1,16 +1,16 @@
 {
   "fail_count": 0,
   "baseline": {
-    "Đắk Lắk": 70000,
-    "Lâm Đồng": 69300,
-    "Gia Lai": 70000,
-    "Đắk Nông": 70200
+    "Đắk Lắk": 69800,
+    "Lâm Đồng": 69200,
+    "Gia Lai": 69800,
+    "Đắk Nông": 70000
   },
   "daily_prices": {
-    "Đắk Lắk": 70000,
-    "Lâm Đồng": 69300,
-    "Gia Lai": 70000,
-    "Đắk Nông": 70200
+    "Đắk Lắk": 69800,
+    "Lâm Đồng": 69200,
+    "Gia Lai": 69800,
+    "Đắk Nông": 70000
   },
-  "last_daily_date": "2026-12-15"
+  "last_daily_date": "2026-12-16"
 }
